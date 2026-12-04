@@ -1,0 +1,206 @@
+import { DetectionRule } from '../types/sentinel';
+
+export const SYNTHETIC_RULES: DetectionRule[] = [
+  {
+    id: 'RULE-104',
+    name: 'Privileged Cloud Role Assumption from Unmanaged ASN',
+    description:
+      'Detects AWS STS AssumeRole or AssumeRoleWithSAML targeting break-glass or admin roles from an external ASN lacking MFA verification.',
+    severity: 'critical',
+    status: 'active',
+    category: 'Cloud IAM',
+    mitreTechnique: 'T1078.004 — Valid Accounts: Cloud Accounts',
+    author: 'E. Vance',
+    updatedAt: '2026-12-02',
+    hitCount24h: 3,
+    falsePositiveRate: '0.4%',
+    queryLogic:
+      'category == "Cloud IAM" AND action IN ("AssumeRole", "AssumeRoleWithSAML") AND normalizedFields.mfa_authenticated == false AND target.resource CONTAINS "BreakGlass"',
+    conditions: [
+      { field: 'category', operator: 'equals', value: 'Cloud IAM' },
+      { field: 'target.resource', operator: 'contains', value: 'BreakGlass' },
+      { field: 'normalizedFields.mfa_authenticated', operator: 'equals', value: 'false' },
+    ],
+    threshold: '1 match',
+    windowMinutes: 5,
+  },
+  {
+    id: 'RULE-109',
+    name: 'Bulk S3 Restricted Bucket Archive Retrieval',
+    description:
+      'Flags burst GetObject operations exceeding 250 MB or 100 objects within 10 minutes against buckets tagged restricted.',
+    severity: 'critical',
+    status: 'active',
+    category: 'Data Access',
+    mitreTechnique: 'T1530 — Data from Cloud Storage',
+    author: 'K. Okafor',
+    updatedAt: '2026-11-28',
+    hitCount24h: 1,
+    falsePositiveRate: '1.1%',
+    queryLogic:
+      'category == "Data Access" AND normalizedFields.bucket_classification == "restricted" AND normalizedFields.bytes_transferred > 262144000',
+    conditions: [
+      { field: 'category', operator: 'equals', value: 'Data Access' },
+      { field: 'normalizedFields.bucket_classification', operator: 'equals', value: 'restricted' },
+      { field: 'normalizedFields.bytes_transferred', operator: 'greater_than', value: '262144000' },
+    ],
+    threshold: '100 objects / 10m',
+    windowMinutes: 10,
+  },
+  {
+    id: 'RULE-101',
+    name: 'Encoded PowerShell Spawned by Office Document Host',
+    description:
+      'Identifies Microsoft Office processes spawning powershell.exe or pwsh.exe with Base64 encoded or hidden window parameters.',
+    severity: 'high',
+    status: 'active',
+    category: 'Endpoint',
+    mitreTechnique: 'T1059.001 — Command & Scripting: PowerShell',
+    author: 'E. Vance',
+    updatedAt: '2026-11-21',
+    hitCount24h: 4,
+    falsePositiveRate: '0.8%',
+    queryLogic:
+      'category == "Endpoint" AND normalizedFields.parent_process IN ("EXCEL.EXE", "WINWORD.EXE") AND action CONTAINS "PowerShell"',
+    conditions: [
+      { field: 'category', operator: 'equals', value: 'Endpoint' },
+      { field: 'normalizedFields.parent_process', operator: 'in', value: 'EXCEL.EXE,WINWORD.EXE' },
+      { field: 'action', operator: 'contains', value: 'PowerShell' },
+    ],
+    threshold: '1 process spawn',
+    windowMinutes: 1,
+  },
+  {
+    id: 'RULE-102',
+    name: 'Low-Jitter DNS TXT Beaconing to Newly Registered Domain',
+    description:
+      'Correlates periodic DNS TXT queries at fixed intervals toward domains registered within the past 14 days.',
+    severity: 'high',
+    status: 'active',
+    category: 'DNS',
+    mitreTechnique: 'T1071.004 — Application Layer Protocol: DNS',
+    author: 'N. Sato',
+    updatedAt: '2026-12-01',
+    hitCount24h: 12,
+    falsePositiveRate: '2.3%',
+    queryLogic:
+      'category == "DNS" AND normalizedFields.query_type == "TXT" AND normalizedFields.domain_age_days <= 14',
+    conditions: [
+      { field: 'category', operator: 'equals', value: 'DNS' },
+      { field: 'normalizedFields.query_type', operator: 'equals', value: 'TXT' },
+    ],
+    threshold: '5 beacons / 15m',
+    windowMinutes: 15,
+  },
+  {
+    id: 'RULE-103',
+    name: 'Impossible Travel Velocity on SSO Federation',
+    description:
+      'Detects successive successful SSO logins for the same user identity requiring travel speed above 900 km/h between distinct ASNs.',
+    severity: 'high',
+    status: 'active',
+    category: 'Authentication',
+    mitreTechnique: 'T1078 — Valid Accounts',
+    author: 'K. Okafor',
+    updatedAt: '2026-11-19',
+    hitCount24h: 2,
+    falsePositiveRate: '3.6%',
+    queryLogic:
+      'category == "Authentication" AND normalizedFields.implied_speed_kmh > 900 AND outcome == "success"',
+    conditions: [
+      { field: 'category', operator: 'equals', value: 'Authentication' },
+      { field: 'outcome', operator: 'equals', value: 'success' },
+      { field: 'normalizedFields.implied_speed_kmh', operator: 'greater_than', value: '900' },
+    ],
+    threshold: '2 logins / 60m',
+    windowMinutes: 60,
+  },
+  {
+    id: 'RULE-106',
+    name: 'Workstation-to-Tier0 Admin Share SMB Probe',
+    description:
+      'Alerts when corporate workstation subnets initiate SMB port 445 sessions targeting Domain Controllers or Tier-0 admin shares.',
+    severity: 'high',
+    status: 'testing',
+    category: 'Network',
+    mitreTechnique: 'T1021.002 — Remote Services: SMB/Windows Admin Shares',
+    author: 'N. Sato',
+    updatedAt: '2026-12-03',
+    hitCount24h: 7,
+    falsePositiveRate: '4.1%',
+    queryLogic:
+      'category == "Network" AND target.port == 445 AND normalizedFields.zone_dst == "TIER0-AD"',
+    conditions: [
+      { field: 'category', operator: 'equals', value: 'Network' },
+      { field: 'normalizedFields.zone_dst', operator: 'equals', value: 'TIER0-AD' },
+    ],
+    threshold: '1 connection attempt',
+    windowMinutes: 5,
+  },
+  {
+    id: 'RULE-105',
+    name: 'Distributed Password Spray Across Service Principals',
+    description:
+      'Identifies single source IP or proxy exit failing authentication against 10 or more distinct identities within 10 minutes.',
+    severity: 'medium',
+    status: 'active',
+    category: 'Authentication',
+    mitreTechnique: 'T1110.003 — Brute Force: Password Spraying',
+    author: 'E. Vance',
+    updatedAt: '2026-11-14',
+    hitCount24h: 19,
+    falsePositiveRate: '1.9%',
+    queryLogic:
+      'category == "Authentication" AND normalizedFields.distinct_usernames >= 10',
+    conditions: [
+      { field: 'category', operator: 'equals', value: 'Authentication' },
+      { field: 'action', operator: 'contains', value: 'PasswordSpray' },
+    ],
+    threshold: '10 identities / 10m',
+    windowMinutes: 10,
+  },
+  {
+    id: 'RULE-107',
+    name: 'Unverified Third-Party OAuth Mail.Read Consent',
+    description:
+      'Flags OAuth delegated permission grants to unverified publishers requesting mailbox or offline token scopes.',
+    severity: 'medium',
+    status: 'testing',
+    category: 'Cloud IAM',
+    mitreTechnique: 'T1550.001 — Application Access Token',
+    author: 'K. Okafor',
+    updatedAt: '2026-12-04',
+    hitCount24h: 2,
+    falsePositiveRate: '5.2%',
+    queryLogic:
+      'category == "Cloud IAM" AND normalizedFields.publisher_verified == false AND normalizedFields.scopes CONTAINS "Mail.Read"',
+    conditions: [
+      { field: 'category', operator: 'equals', value: 'Cloud IAM' },
+      { field: 'action', operator: 'equals', value: 'AddOAuthConsentGrant' },
+    ],
+    threshold: '1 grant',
+    windowMinutes: 5,
+  },
+  {
+    id: 'RULE-108',
+    name: 'Linux Bastion Systemd Unit Baseline Drift',
+    description:
+      'Detects creation of new systemd service or timer files outside scheduled Ansible provisioning windows.',
+    severity: 'low',
+    status: 'disabled',
+    category: 'Endpoint',
+    mitreTechnique: 'T1543.002 — Systemd Service Persistence',
+    author: 'N. Sato',
+    updatedAt: '2026-10-30',
+    hitCount24h: 0,
+    falsePositiveRate: '8.7%',
+    queryLogic:
+      'category == "Endpoint" AND normalizedFields.baseline_drift == true',
+    conditions: [
+      { field: 'category', operator: 'equals', value: 'Endpoint' },
+      { field: 'normalizedFields.baseline_drift', operator: 'equals', value: 'true' },
+    ],
+    threshold: '1 file creation',
+    windowMinutes: 15,
+  },
+];

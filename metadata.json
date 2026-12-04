@@ -1,0 +1,6 @@
+{
+  "name": "SENTINEL",
+  "description": "Security Intelligence and Investigation Platform — Frontend Prototype",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
