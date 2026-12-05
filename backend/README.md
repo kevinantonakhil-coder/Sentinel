@@ -1,18 +1,17 @@
-# SENTINEL Backend Scaffold
+# SENTINEL Backend — Data Foundation
 
-FastAPI + PostgreSQL + Redis backend skeleton aligned with the TypeScript models in `src/types/sentinel.ts`.
+Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, and Pydantic backend implementing SENTINEL's foundational security data architecture:
 
-## Local Stack
+- **Unified Event Model** (`OCSF v1.3` aligned normalization with lossless `raw_data` & `unmapped` retention)
+- **Canonical Entity Model** (10 entity types with workspace-scoped Option A `entity_identifiers` registry and `entity_identity_history` audit trail)
+- **Entity Relationship Model** (`confirmed` vs `inferred` directed edges with mandatory `relationship_evidence` provenance)
 
-```bash
-docker compose up --build
-```
+## Documentation
 
-API will be available at `http://localhost:8000/docs` (Swagger UI) and `http://localhost:8000/api/v1/health`.
-
-## Modules Included
-
-- `app/main.py`: FastAPI application, CORS configuration, and `/api/v1` REST routers.
-- `app/models.py`: SQLAlchemy PostgreSQL tables (`workspaces`, `security_events`, `detection_rules`, `investigations`, `evidence_items`, `threat_indicators`, `audit_entries`).
-- `app/schemas.py`: Pydantic request/response models matching frontend contracts.
-- `app/worker.py`: Redis queue consumer for asynchronous log normalization, IOC matching, and correlation jobs.
+- [Event Model](docs/EVENT_MODEL.md)
+- [Entity Model](docs/ENTITY_MODEL.md)
+- [Relationship Model](docs/RELATIONSHIP_MODEL.md)
+- [Data Architecture](docs/DATA_ARCHITECTURE.md)
+- [Database Schema](docs/DATABASE_SCHEMA.md)
+- [API Specification](docs/API_SPECIFICATION.md)
+- [Local Setup & Execution Guide](SETUP.md)
