@@ -1,6 +1,6 @@
 from collections import deque
 import uuid
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import Text, cast, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..core.errors import PayloadValidationError, ResourceNotFoundError
@@ -89,11 +89,11 @@ def search_events(db: Session, req: EventSearchRequest) -> tuple[list[SecurityEv
                 SecurityEvent.message.ilike(pattern, escape="\\"),
                 SecurityEvent.source_system.ilike(pattern, escape="\\"),
                 SecurityEvent.event_uid.ilike(pattern, escape="\\"),
-                cast(SecurityEvent.actor, String).ilike(pattern, escape="\\"),
-                cast(SecurityEvent.src_endpoint, String).ilike(pattern, escape="\\"),
-                cast(SecurityEvent.dst_endpoint, String).ilike(pattern, escape="\\"),
-                cast(SecurityEvent.observables, String).ilike(pattern, escape="\\"),
-                cast(SecurityEvent.normalized_attributes, String).ilike(pattern, escape="\\"),
+                cast(SecurityEvent.actor, Text).ilike(pattern, escape="\\"),
+                cast(SecurityEvent.src_endpoint, Text).ilike(pattern, escape="\\"),
+                cast(SecurityEvent.dst_endpoint, Text).ilike(pattern, escape="\\"),
+                cast(SecurityEvent.observables, Text).ilike(pattern, escape="\\"),
+                cast(SecurityEvent.normalized_attributes, Text).ilike(pattern, escape="\\"),
             )
         )
 

@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-import uuid
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -8,7 +7,6 @@ from app.core.errors import PayloadValidationError
 from app.models import (
     Entity,
     EntityRelationship,
-    RelationshipEvidence,
     SchemaVersion,
     SecurityEvent,
     Workspace,
