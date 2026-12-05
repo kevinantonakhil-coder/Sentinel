@@ -1,6 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, ExternalLink, Search, X } from 'lucide-react';
-import { EventCategory, PageId, SecurityEvent, Severity } from '../types/sentinel';
+import {
+  ArrowDownUp,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  FolderPlus,
+  Search,
+  X,
+} from 'lucide-react';
+import {
+  EventCategory,
+  Investigation,
+  PageId,
+  SecurityEvent,
+  Severity,
+} from '../types/sentinel';
+import { exportEventsToCsv, exportEventsToJson } from '../utils/export';
 import { formatTimestamp, formatTimeShort } from '../utils/formatters';
 import { DataPanel } from '../components/ui/DataPanel';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -10,8 +27,11 @@ import { SkeletonRows } from '../components/ui/SkeletonRows';
 
 interface EventExplorerPageProps {
   events: SecurityEvent[];
+  investigations: Investigation[];
   initialSelectedEventId?: string | null;
   timeMode: 'utc' | 'local';
+  onEscalateEventToNewCase: (event: SecurityEvent) => void;
+  onAttachEventToCase: (event: SecurityEvent, investigationId: string) => void;
   onNavigate: (page: PageId, entityId?: string) => void;
 }
 
@@ -26,29 +46,52 @@ const CATEGORIES: Array<EventCategory | 'all'> = [
   'Network',
 ];
 
+const SEVERITY_RANK: Record<Severity, number> = {
+  critical: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  info: 1,
+};
+
+const PAGE_SIZE = 10;
+
 export function EventExplorerPage({
   events,
+  investigations,
   initialSelectedEventId,
   timeMode,
+  onEscalateEventToNewCase,
+  onAttachEventToCase,
   onNavigate,
 }: EventExplorerPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [severityFilter, setSeverityFilter] = useState<Severity | 'all'>('all');
   const [categoryFilter, setCategoryFilter] = useState<EventCategory | 'all'>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
-  const [timeWindow, setTimeWindow] = useState<'1h' | '6h' | '24h' | 'all'>('24h');
+  const [timeWindow, setTimeWindow] = useState<'1h' | '6h' | '24h' | 'all'>('all');
+  const [sortField, setSortField] = useState<'timestamp' | 'severity' | 'action'>('timestamp');
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
+  const [currentPage, setCurrentPage] = useState(1);
+
   const [selectedEventId, setSelectedEventId] = useState<string | null>(
     initialSelectedEventId ?? events[0]?.id ?? null,
   );
   const [detailTab, setDetailTab] = useState<'structured' | 'raw'>('structured');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [simulatingLoad, setSimulatingLoad] = useState(false);
+  const [attachCaseId, setAttachCaseId] = useState<string>(investigations[0]?.id ?? '');
+  const [attachFeedback, setAttachFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialSelectedEventId) {
       setSelectedEventId(initialSelectedEventId);
     }
   }, [initialSelectedEventId]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, severityFilter, categoryFilter, sourceFilter, timeWindow]);
 
   const sources = useMemo(
     () => ['all', ...Array.from(new Set(events.map((e) => e.source)))],
@@ -57,7 +100,10 @@ export function EventExplorerPage({
 
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const referenceLatest = new Date('2026-12-04T19:45:00Z').getTime();
+    const latestTs = events.reduce(
+      (max, evt) => Math.max(max, new Date(evt.timestamp).getTime() || 0),
+      0,
+    );
     const windowMs =
       timeWindow === '1h'
         ? 3600_000
@@ -67,12 +113,12 @@ export function EventExplorerPage({
             ? 24 * 3600_000
             : Infinity;
 
-    return events.filter((evt) => {
+    const list = events.filter((evt) => {
       if (severityFilter !== 'all' && evt.severity !== severityFilter) return false;
       if (categoryFilter !== 'all' && evt.category !== categoryFilter) return false;
       if (sourceFilter !== 'all' && evt.source !== sourceFilter) return false;
-      if (windowMs !== Infinity) {
-        const diff = referenceLatest - new Date(evt.timestamp).getTime();
+      if (windowMs !== Infinity && latestTs > 0) {
+        const diff = latestTs - new Date(evt.timestamp).getTime();
         if (diff > windowMs) return false;
       }
       if (q) {
@@ -81,7 +127,27 @@ export function EventExplorerPage({
       }
       return true;
     });
-  }, [events, searchQuery, severityFilter, categoryFilter, sourceFilter, timeWindow]);
+
+    list.sort((a, b) => {
+      let cmp = 0;
+      if (sortField === 'timestamp') {
+        cmp = new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime();
+      } else if (sortField === 'severity') {
+        cmp = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
+      } else {
+        cmp = a.action.localeCompare(b.action);
+      }
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+
+    return list;
+  }, [events, searchQuery, severityFilter, categoryFilter, sourceFilter, timeWindow, sortField, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredEvents.length / PAGE_SIZE));
+  const paginatedEvents = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filteredEvents.slice(start, start + PAGE_SIZE);
+  }, [filteredEvents, currentPage]);
 
   const selectedEvent = useMemo(
     () =>
@@ -90,6 +156,15 @@ export function EventExplorerPage({
       null,
     [filteredEvents, events, selectedEventId],
   );
+
+  const toggleSort = (field: 'timestamp' | 'severity' | 'action') => {
+    if (sortField === field) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortField(field);
+      setSortDir('desc');
+    }
+  };
 
   const resetFilters = () => {
     setSearchQuery('');
@@ -105,28 +180,48 @@ export function EventExplorerPage({
       setCopiedId(evt.id);
       setTimeout(() => setCopiedId(null), 1600);
     } catch {
-      // Clipboard blocked in sandbox; silently ignore
+      // Clipboard blocked in sandbox
     }
   };
 
   const triggerPrototypeRefresh = () => {
     setSimulatingLoad(true);
-    setTimeout(() => setSimulatingLoad(false), 380);
+    setTimeout(() => setSimulatingLoad(false), 320);
   };
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Event Explorer"
-        subtitle="Search, filter, and inspect normalized OCSF security telemetry alongside raw collector payloads."
+        subtitle="Search, sort, export, and inspect normalized OCSF security telemetry alongside raw collector payloads."
         actions={
-          <button
-            type="button"
-            onClick={triggerPrototypeRefresh}
-            className="px-3 py-1.5 text-xs font-medium rounded-md bg-[#11151E] border border-[#252F42] text-slate-200 hover:bg-[#182030] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Refresh Query (Demo)
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => exportEventsToCsv(filteredEvents)}
+              disabled={filteredEvents.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-[#11151E] border border-[#252F42] text-slate-200 hover:bg-[#182030] disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportEventsToJson(filteredEvents)}
+              disabled={filteredEvents.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-[#11151E] border border-[#252F42] text-slate-200 hover:bg-[#182030] disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export JSON</span>
+            </button>
+            <button
+              type="button"
+              onClick={triggerPrototypeRefresh}
+              className="px-3 py-1.5 text-xs font-medium rounded-md bg-[#11151E] border border-[#252F42] text-slate-200 hover:bg-[#182030] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Refresh Query
+            </button>
+          </div>
         }
       />
 
@@ -216,7 +311,7 @@ export function EventExplorerPage({
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <DataPanel
           title="Normalized Event Stream"
-          subtitle={`${filteredEvents.length} matching records`}
+          subtitle={`${filteredEvents.length} matching records · Page ${currentPage} of ${totalPages}`}
           className={selectedEvent ? 'xl:col-span-7' : 'xl:col-span-12'}
           noPadding
         >
@@ -230,53 +325,115 @@ export function EventExplorerPage({
               onAction={resetFilters}
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#1E2636] text-[11px] font-medium text-slate-400">
-                    <th className="py-2.5 px-4">Severity</th>
-                    <th className="py-2.5 px-3">Timestamp</th>
-                    <th className="py-2.5 px-3">Action & Source</th>
-                    <th className="py-2.5 px-3">Actor</th>
-                    <th className="py-2.5 px-4">Target</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1E2636] text-xs">
-                  {filteredEvents.map((evt) => {
-                    const active = evt.id === selectedEvent?.id;
-                    return (
-                      <tr
-                        key={evt.id}
-                        onClick={() => setSelectedEventId(evt.id)}
-                        className={`cursor-pointer transition-colors ${
-                          active ? 'bg-sky-500/10' : 'hover:bg-[#161C28]'
-                        }`}
-                      >
-                        <td className="py-2.5 px-4">
-                          <SeverityMarker severity={evt.severity} />
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-400 whitespace-nowrap">
-                          {formatTimeShort(evt.timestamp, timeMode)}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-medium text-slate-200">{evt.action}</div>
-                          <div className="text-[11px] text-slate-400 font-mono">
-                            {evt.id} · {evt.source}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="text-slate-300 truncate max-w-[150px]">{evt.actor.user}</div>
-                          <div className="text-[11px] font-mono text-slate-500">{evt.actor.sourceIp}</div>
-                        </td>
-                        <td className="py-2.5 px-4 font-mono text-[11px] text-slate-300 truncate max-w-[170px]">
-                          {evt.target.host}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#1E2636] text-[11px] font-medium text-slate-400">
+                      <th className="py-2.5 px-4">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort('severity')}
+                          className="inline-flex items-center gap-1 hover:text-slate-200 cursor-pointer"
+                        >
+                          <span>Severity</span>
+                          <ArrowDownUp className="w-3 h-3" />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort('timestamp')}
+                          className="inline-flex items-center gap-1 hover:text-slate-200 cursor-pointer"
+                        >
+                          <span>Timestamp</span>
+                          <ArrowDownUp className="w-3 h-3" />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort('action')}
+                          className="inline-flex items-center gap-1 hover:text-slate-200 cursor-pointer"
+                        >
+                          <span>Action & Source</span>
+                          <ArrowDownUp className="w-3 h-3" />
+                        </button>
+                      </th>
+                      <th className="py-2.5 px-3">Actor</th>
+                      <th className="py-2.5 px-4">Target</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1E2636] text-xs">
+                    {paginatedEvents.map((evt) => {
+                      const active = evt.id === selectedEvent?.id;
+                      return (
+                        <tr
+                          key={evt.id}
+                          onClick={() => {
+                            setSelectedEventId(evt.id);
+                            setAttachFeedback(null);
+                          }}
+                          className={`cursor-pointer transition-colors ${
+                            active ? 'bg-sky-500/10' : 'hover:bg-[#161C28]'
+                          }`}
+                        >
+                          <td className="py-2.5 px-4">
+                            <SeverityMarker severity={evt.severity} />
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                            {formatTimeShort(evt.timestamp, timeMode)}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <div className="font-medium text-slate-200">{evt.action}</div>
+                            <div className="text-[11px] text-slate-400 font-mono">
+                              {evt.id} · {evt.source}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <div className="text-slate-300 truncate max-w-[150px]">{evt.actor.user}</div>
+                            <div className="text-[11px] font-mono text-slate-500">{evt.actor.sourceIp}</div>
+                          </td>
+                          <td className="py-2.5 px-4 font-mono text-[11px] text-slate-300 truncate max-w-[170px]">
+                            {evt.target.host}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {totalPages > 1 && (
+                <div className="px-4 py-2.5 border-t border-[#1E2636] flex items-center justify-between text-xs text-slate-400">
+                  <span className="font-mono tabular-nums">
+                    Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+                    {Math.min(currentPage * PAGE_SIZE, filteredEvents.length)} of{' '}
+                    {filteredEvents.length}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={currentPage === 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="p-1.5 rounded bg-[#0B0E14] border border-[#1E2636] text-slate-300 disabled:opacity-40 cursor-pointer"
+                      aria-label="Previous page"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentPage === totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="p-1.5 rounded bg-[#0B0E14] border border-[#1E2636] text-slate-300 disabled:opacity-40 cursor-pointer"
+                      aria-label="Next page"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </DataPanel>
 
@@ -301,7 +458,8 @@ export function EventExplorerPage({
                 <div className="flex items-center gap-3">
                   <SeverityMarker severity={selectedEvent.severity} />
                   <span className="text-xs text-slate-400">
-                    {selectedEvent.category} · Outcome: <span className="text-slate-200">{selectedEvent.outcome}</span>
+                    {selectedEvent.category} · Outcome:{' '}
+                    <span className="text-slate-200">{selectedEvent.outcome}</span>
                   </span>
                 </div>
                 {selectedEvent.investigationId && (
@@ -317,6 +475,52 @@ export function EventExplorerPage({
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed">{selectedEvent.summary}</p>
+
+              {/* Analyst Triage Actions */}
+              <div className="p-3 bg-[#0B0E14] border border-[#1E2636] rounded space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-slate-400">Triage Actions</span>
+                  <button
+                    type="button"
+                    onClick={() => onEscalateEventToNewCase(selectedEvent)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-sky-500/18 border border-sky-500/35 text-sky-300 hover:bg-sky-500/28 transition-colors cursor-pointer"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    <span>Escalate to New Case</span>
+                  </button>
+                </div>
+
+                {investigations.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Select existing investigation"
+                      value={attachCaseId}
+                      onChange={(e) => setAttachCaseId(e.target.value)}
+                      className="flex-1 h-7 px-2 bg-[#11151E] border border-[#242E42] rounded text-[11px] text-slate-200 cursor-pointer"
+                    >
+                      {investigations.map((inv) => (
+                        <option key={inv.id} value={inv.id}>
+                          {inv.caseNumber} — {inv.title.slice(0, 42)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!attachCaseId) return;
+                        onAttachEventToCase(selectedEvent, attachCaseId);
+                        setAttachFeedback(`Attached ${selectedEvent.id} to case`);
+                      }}
+                      className="h-7 px-2.5 rounded text-[11px] font-medium bg-[#182030] border border-[#2B374D] text-slate-200 hover:bg-[#1F293D] whitespace-nowrap cursor-pointer"
+                    >
+                      Attach Evidence
+                    </button>
+                  </div>
+                )}
+                {attachFeedback && (
+                  <div className="text-[11px] text-emerald-400">{attachFeedback}</div>
+                )}
+              </div>
 
               {/* View Mode Tabs */}
               <div className="flex items-center justify-between border-b border-[#1E2636]">
@@ -356,10 +560,7 @@ export function EventExplorerPage({
                         <span className="text-emerald-400">Copied</span>
                       </>
                     ) : (
-                      <>
-                        <Copy className="w-3 h-3" />
-                        <span>Copy JSON</span>
-                      </>
+                      <span>Copy JSON</span>
                     )}
                   </button>
                 )}

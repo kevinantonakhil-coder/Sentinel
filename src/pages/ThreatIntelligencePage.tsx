@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Search } from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { ExternalLink, Plus, Search, X } from 'lucide-react';
 import {
+  ConfidenceLevel,
   IndicatorType,
   PageId,
   SecurityEvent,
+  Severity,
   ThreatIndicator,
 } from '../types/sentinel';
 import { DataPanel } from '../components/ui/DataPanel';
@@ -16,6 +18,7 @@ interface ThreatIntelligencePageProps {
   indicators: ThreatIndicator[];
   events: SecurityEvent[];
   initialSelectedIndicatorId?: string | null;
+  onAddIndicator: (indicator: ThreatIndicator) => void;
   onNavigate: (page: PageId, entityId?: string) => void;
 }
 
@@ -32,6 +35,7 @@ export function ThreatIntelligencePage({
   indicators,
   events,
   initialSelectedIndicatorId,
+  onAddIndicator,
   onNavigate,
 }: ThreatIntelligencePageProps) {
   const [typeFilter, setTypeFilter] = useState<IndicatorType | 'all'>('all');
@@ -39,6 +43,15 @@ export function ThreatIntelligencePage({
   const [selectedId, setSelectedId] = useState<string>(
     initialSelectedIndicatorId ?? indicators[0]?.id ?? '',
   );
+
+  // Add IOC Form
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newValue, setNewValue] = useState('');
+  const [newType, setNewType] = useState<IndicatorType>('ip');
+  const [newSeverity, setNewSeverity] = useState<Severity>('high');
+  const [newConfidence, setNewConfidence] = useState<ConfidenceLevel>('high');
+  const [newActor, setNewActor] = useState('');
+  const [newCampaign, setNewCampaign] = useState('');
 
   useEffect(() => {
     if (initialSelectedIndicatorId) {
@@ -69,8 +82,43 @@ export function ThreatIntelligencePage({
 
   const linkedEvents = useMemo(() => {
     if (!activeIoc) return [];
-    return events.filter((e) => activeIoc.relatedEventIds.includes(e.id));
+    const valLower = activeIoc.value.toLowerCase();
+    return events.filter(
+      (e) =>
+        activeIoc.relatedEventIds.includes(e.id) ||
+        e.indicatorMatches.includes(activeIoc.id) ||
+        JSON.stringify(e).toLowerCase().includes(valLower),
+    );
   }, [activeIoc, events]);
+
+  const handleAddIndicator = (e: FormEvent) => {
+    e.preventDefault();
+    if (!newValue.trim()) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const id = `IOC-${707 + indicators.length}`;
+    const created: ThreatIndicator = {
+      id,
+      value: newValue.trim(),
+      type: newType,
+      severity: newSeverity,
+      confidence: newConfidence,
+      threatActor: newActor.trim() || 'Analyst Submission',
+      campaign: newCampaign.trim() || 'Manual Triage',
+      sourceFeed: 'Internal Analyst Entry',
+      firstSeen: today,
+      lastSeen: today,
+      tags: ['manual-ioc'],
+      description: 'Indicator submitted locally via Threat Intelligence repository.',
+      relatedEventIds: [],
+      tlp: 'TLP:AMBER',
+    };
+    onAddIndicator(created);
+    setSelectedId(created.id);
+    setShowAddForm(false);
+    setNewValue('');
+    setNewActor('');
+    setNewCampaign('');
+  };
 
   return (
     <div className="space-y-4">
@@ -78,24 +126,142 @@ export function ThreatIntelligencePage({
         title="Threat Intelligence"
         subtitle="Curated indicators of compromise (IOCs), threat actor attributions, and matched telemetry references."
         actions={
-          <div className="flex flex-wrap items-center gap-1 bg-[#11151E] border border-[#1E2636] rounded-md p-1">
-            {INDICATOR_TYPES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTypeFilter(t.id)}
-                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
-                  typeFilter === t.id
-                    ? 'bg-sky-500/18 text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1 bg-[#11151E] border border-[#1E2636] rounded-md p-1">
+              {INDICATOR_TYPES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTypeFilter(t.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
+                    typeFilter === t.id
+                      ? 'bg-sky-500/18 text-sky-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-sky-500/18 border border-sky-500/40 text-sky-300 hover:bg-sky-500/28 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Indicator</span>
+            </button>
           </div>
         }
       />
+
+      {showAddForm && (
+        <DataPanel
+          title="Register Threat Indicator (IOC)"
+          headerAction={
+            <button
+              type="button"
+              onClick={() => setShowAddForm(false)}
+              className="text-slate-400 hover:text-slate-200 cursor-pointer"
+              aria-label="Close add IOC form"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          }
+        >
+          <form onSubmit={handleAddIndicator} className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] text-slate-400 mb-1">Observable Value</label>
+                <input
+                  type="text"
+                  required
+                  value={newValue}
+                  onChange={(e) => setNewValue(e.target.value)}
+                  placeholder="IP, domain, URL, or SHA-256..."
+                  className="w-full h-8 px-2.5 bg-[#0B0E14] border border-[#1E2636] rounded font-mono text-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Type</label>
+                <select
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value as IndicatorType)}
+                  className="w-full h-8 px-2 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+                >
+                  <option value="ip">IP Address</option>
+                  <option value="domain">Domain</option>
+                  <option value="sha256">SHA-256</option>
+                  <option value="url">URL</option>
+                  <option value="user_agent">User Agent</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Severity</label>
+                <select
+                  value={newSeverity}
+                  onChange={(e) => setNewSeverity(e.target.value as Severity)}
+                  className="w-full h-8 px-2 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+                >
+                  <option value="critical">Critical</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Confidence</label>
+                <select
+                  value={newConfidence}
+                  onChange={(e) => setNewConfidence(e.target.value as ConfidenceLevel)}
+                  className="w-full h-8 px-2 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+                >
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Threat Actor</label>
+                <input
+                  type="text"
+                  value={newActor}
+                  onChange={(e) => setNewActor(e.target.value)}
+                  placeholder="e.g., UNC-4418"
+                  className="w-full h-8 px-2.5 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Campaign</label>
+                <input
+                  type="text"
+                  value={newCampaign}
+                  onChange={(e) => setNewCampaign(e.target.value)}
+                  placeholder="e.g., Q4 Cloud Relay"
+                  className="w-full h-8 px-2.5 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                className="px-3 py-1.5 rounded bg-[#161C28] border border-[#252F42] text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded bg-sky-500/20 border border-sky-500/40 text-sky-300 font-medium cursor-pointer"
+              >
+                Save Indicator
+              </button>
+            </div>
+          </form>
+        </DataPanel>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <DataPanel

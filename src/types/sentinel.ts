@@ -2,6 +2,7 @@ export type PageId =
   | 'command-center'
   | 'event-explorer'
   | 'investigations'
+  | 'intelligence-engine'
   | 'detection-studio'
   | 'threat-intelligence'
   | 'relationship-explorer'

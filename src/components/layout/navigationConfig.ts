@@ -3,6 +3,7 @@ import {
   Activity,
   BarChart3,
   Briefcase,
+  Cpu,
   Database,
   FileSearch,
   FolderKanban,
@@ -39,6 +40,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   {
     title: 'Intelligence',
     items: [
+      { id: 'intelligence-engine', label: 'Intelligence Engine', section: 'Intelligence', icon: Cpu },
       { id: 'detection-studio', label: 'Detection Studio', section: 'Intelligence', icon: ShieldAlert },
       { id: 'threat-intelligence', label: 'Threat Intelligence', section: 'Intelligence', icon: Radar },
       { id: 'relationship-explorer', label: 'Relationship Explorer', section: 'Intelligence', icon: Network },

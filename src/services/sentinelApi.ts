@@ -1,6 +1,10 @@
 import { SYNTHETIC_EVENTS } from '../data/events';
 import { SYNTHETIC_GRAPH_EDGES, SYNTHETIC_GRAPH_NODES } from '../data/graph';
 import { SYNTHETIC_INDICATORS } from '../data/indicators';
+import {
+  SYNTHETIC_CORRELATION_SCENARIOS,
+  SYNTHETIC_PIPELINES,
+} from '../data/intelligence';
 import { SYNTHETIC_INVESTIGATIONS } from '../data/investigations';
 import {
   SYNTHETIC_AUDIT_LOG,
@@ -83,5 +87,13 @@ export const sentinelApi = {
 
   getNotifications() {
     return wrapEnvelope(SYNTHETIC_NOTIFICATIONS, SYNTHETIC_NOTIFICATIONS.length);
+  },
+
+  getPipelines() {
+    return wrapEnvelope(SYNTHETIC_PIPELINES, SYNTHETIC_PIPELINES.length);
+  },
+
+  getCorrelationScenarios() {
+    return wrapEnvelope(SYNTHETIC_CORRELATION_SCENARIOS, SYNTHETIC_CORRELATION_SCENARIOS.length);
   },
 };

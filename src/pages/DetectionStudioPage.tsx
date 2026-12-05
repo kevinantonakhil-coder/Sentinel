@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Play, Search } from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { Play, Plus, Search, X } from 'lucide-react';
 import {
   DetectionRule,
+  EventCategory,
   PageId,
   RuleStatus,
   SecurityEvent,
@@ -18,6 +19,7 @@ interface DetectionStudioPageProps {
   events: SecurityEvent[];
   initialSelectedRuleId?: string | null;
   onUpdateRule: (rule: DetectionRule) => void;
+  onCreateRule: (rule: DetectionRule) => void;
   onNavigate: (page: PageId, entityId?: string) => void;
 }
 
@@ -32,6 +34,7 @@ export function DetectionStudioPage({
   events,
   initialSelectedRuleId,
   onUpdateRule,
+  onCreateRule,
   onNavigate,
 }: DetectionStudioPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -44,6 +47,15 @@ export function DetectionStudioPage({
   const [draftWindow, setDraftWindow] = useState(10);
   const [testResults, setTestResults] = useState<SecurityEvent[] | null>(null);
   const [configSavedNotice, setConfigSavedNotice] = useState(false);
+
+  // Create Rule Form
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+  const [newSeverity, setNewSeverity] = useState<Severity>('high');
+  const [newCategory, setNewCategory] = useState<EventCategory>('Authentication');
+  const [newMitre, setNewMitre] = useState('T1078 — Valid Accounts');
+  const [newActionMatch, setNewActionMatch] = useState('');
 
   useEffect(() => {
     if (initialSelectedRuleId) {
@@ -84,7 +96,6 @@ export function DetectionStudioPage({
 
   const handleRunRuleTest = () => {
     if (!activeRule) return;
-    // Evaluate rule conditions and category against the synthetic event corpus
     const matched = events.filter((evt) => {
       if (evt.ruleId === activeRule.id) return true;
       return activeRule.conditions.every((cond) => {
@@ -117,36 +128,188 @@ export function DetectionStudioPage({
       queryLogic: draftQuery,
       threshold: draftThreshold,
       windowMinutes: draftWindow,
-      updatedAt: '2026-12-04',
+      updatedAt: new Date().toISOString().slice(0, 10),
     });
     setConfigSavedNotice(true);
     setTimeout(() => setConfigSavedNotice(false), 1800);
+  };
+
+  const handleCreateRule = (e: FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    const id = `RULE-${110 + rules.length}`;
+    const actionTrim = newActionMatch.trim();
+    const conditions: DetectionRule['conditions'] = [
+      { field: 'category', operator: 'equals', value: newCategory },
+      ...(actionTrim
+        ? [{ field: 'action', operator: 'contains' as const, value: actionTrim }]
+        : []),
+    ];
+    const created: DetectionRule = {
+      id,
+      name: newName.trim(),
+      description: newDesc.trim() || `Detects ${newCategory} activity matching rule conditions.`,
+      severity: newSeverity,
+      status: 'testing',
+      category: newCategory,
+      mitreTechnique: newMitre.trim() || 'T1078 — Valid Accounts',
+      author: 'Elena Vance',
+      updatedAt: new Date().toISOString().slice(0, 10),
+      hitCount24h: 0,
+      falsePositiveRate: 'Pending',
+      queryLogic: `category == "${newCategory}"${actionTrim ? ` AND action CONTAINS "${actionTrim}"` : ''}`,
+      conditions,
+      threshold: '1 match',
+      windowMinutes: 10,
+    };
+    onCreateRule(created);
+    setSelectedRuleId(created.id);
+    setShowCreateForm(false);
+    setNewName('');
+    setNewDesc('');
+    setNewActionMatch('');
   };
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Detection Studio"
-        subtitle="Manage correlation rules, MITRE ATT&CK coverage, and validate rule logic against demonstration telemetry."
+        subtitle="Create, configure, and test correlation rules against live normalized events in browser memory."
         actions={
-          <div className="flex items-center gap-1 bg-[#11151E] border border-[#1E2636] rounded-md p-1">
-            {(['all', 'active', 'testing', 'disabled'] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
-                  statusFilter === st
-                    ? 'bg-sky-500/18 text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {st === 'all' ? 'All Rules' : RULE_STATUS_META[st].label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 bg-[#11151E] border border-[#1E2636] rounded-md p-1">
+              {(['all', 'active', 'testing', 'disabled'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
+                    statusFilter === st
+                      ? 'bg-sky-500/18 text-sky-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {st === 'all' ? 'All Rules' : RULE_STATUS_META[st].label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCreateForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-sky-500/18 border border-sky-500/40 text-sky-300 hover:bg-sky-500/28 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Rule</span>
+            </button>
           </div>
         }
       />
+
+      {showCreateForm && (
+        <DataPanel
+          title="Create Detection Rule"
+          headerAction={
+            <button
+              type="button"
+              onClick={() => setShowCreateForm(false)}
+              className="text-slate-400 hover:text-slate-200 cursor-pointer"
+              aria-label="Close create rule form"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          }
+        >
+          <form onSubmit={handleCreateRule} className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] text-slate-400 mb-1">Rule Name</label>
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g., Suspicious OAuth Refresh Token Replay"
+                  className="w-full h-8 px-2.5 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Severity</label>
+                <select
+                  value={newSeverity}
+                  onChange={(e) => setNewSeverity(e.target.value as Severity)}
+                  className="w-full h-8 px-2 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+                >
+                  <option value="critical">Critical</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Category</label>
+                <select
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value as EventCategory)}
+                  className="w-full h-8 px-2 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+                >
+                  <option value="Authentication">Authentication</option>
+                  <option value="Cloud IAM">Cloud IAM</option>
+                  <option value="Data Access">Data Access</option>
+                  <option value="Endpoint">Endpoint</option>
+                  <option value="DNS">DNS</option>
+                  <option value="Network">Network</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Action Substring Match (optional)</label>
+                <input
+                  type="text"
+                  value={newActionMatch}
+                  onChange={(e) => setNewActionMatch(e.target.value)}
+                  placeholder="e.g., TokenRefresh"
+                  className="w-full h-8 px-2.5 bg-[#0B0E14] border border-[#1E2636] rounded font-mono text-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">MITRE Technique</label>
+                <input
+                  type="text"
+                  value={newMitre}
+                  onChange={(e) => setNewMitre(e.target.value)}
+                  className="w-full h-8 px-2.5 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Description</label>
+              <input
+                type="text"
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+                placeholder="Explain attacker behavior and expected response..."
+                className="w-full h-8 px-2.5 bg-[#0B0E14] border border-[#1E2636] rounded text-slate-200"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreateForm(false)}
+                className="px-3 py-1.5 rounded bg-[#161C28] border border-[#252F42] text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded bg-sky-500/20 border border-sky-500/40 text-sky-300 font-medium cursor-pointer"
+              >
+                Create Rule (Testing)
+              </button>
+            </div>
+          </form>
+        </DataPanel>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Rule Library */}
@@ -194,7 +357,9 @@ export function DetectionStudioPage({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-mono text-slate-400">{rule.id} · {rule.category}</span>
+                      <span className="text-xs font-mono text-slate-400">
+                        {rule.id} · {rule.category}
+                      </span>
                       <SeverityMarker severity={rule.severity} />
                     </div>
                     <div className="mt-1 text-xs font-semibold text-slate-100">{rule.name}</div>
@@ -282,7 +447,7 @@ export function DetectionStudioPage({
                       htmlFor="rule-query-editor"
                       className="block text-[11px] font-medium text-slate-400 mb-1.5"
                     >
-                      Correlation Query Expression (Prototype Editor)
+                      Correlation Query Expression
                     </label>
                     <textarea
                       id="rule-query-editor"
@@ -332,10 +497,10 @@ export function DetectionStudioPage({
                     <div className="text-[11px] text-slate-500">
                       {configSavedNotice ? (
                         <span className="text-emerald-400">
-                          Rule configuration updated in prototype session.
+                          Rule configuration saved to browser state.
                         </span>
                       ) : (
-                        <span>Production rule deployment requires backend engine.</span>
+                        <span>Test structured conditions against workspace events.</span>
                       )}
                     </div>
                     <div className="flex items-center gap-2">
@@ -344,7 +509,7 @@ export function DetectionStudioPage({
                         onClick={handleSavePrototypeConfig}
                         className="px-3 py-1.5 text-xs font-medium rounded bg-[#182030] border border-[#2B374D] text-slate-200 hover:bg-[#1F293D] transition-colors cursor-pointer"
                       >
-                        Save Draft (Demo)
+                        Save Draft
                       </button>
                       <button
                         type="button"
@@ -352,7 +517,7 @@ export function DetectionStudioPage({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-sky-500/18 border border-sky-500/40 text-sky-300 hover:bg-sky-500/28 transition-colors cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5" />
-                        <span>Run Prototype Test</span>
+                        <span>Run Rule Test</span>
                       </button>
                     </div>
                   </div>
@@ -360,26 +525,25 @@ export function DetectionStudioPage({
               </div>
             </DataPanel>
 
-            {/* Prototype Rule Testing Output */}
             <DataPanel
               title="Rule Testing Sandbox"
-              subtitle="Evaluates structured rule conditions against local demonstration events"
+              subtitle="Evaluates structured rule conditions against all workspace and ingested events"
             >
               {testResults === null ? (
                 <div className="text-xs text-slate-400 py-4">
-                  Click <span className="text-slate-200 font-medium">Run Prototype Test</span> to evaluate{' '}
+                  Click <span className="text-slate-200 font-medium">Run Rule Test</span> to evaluate{' '}
                   <span className="font-mono text-slate-200">{activeRule.id}</span> against{' '}
-                  {events.length} synthetic events in the current workspace scope.
+                  {events.length} events in the current workspace scope.
                 </div>
               ) : testResults.length === 0 ? (
                 <EmptyState
-                  title="0 synthetic events matched"
+                  title="0 events matched"
                   description="No events in the current workspace dataset satisfy all structured conditions for this rule."
                 />
               ) : (
                 <div className="space-y-2">
                   <div className="text-xs text-emerald-400 font-medium">
-                    {testResults.length} matching demonstration {testResults.length === 1 ? 'event' : 'events'} found
+                    {testResults.length} matching {testResults.length === 1 ? 'event' : 'events'} found
                   </div>
                   <div className="divide-y divide-[#1E2636] border border-[#1E2636] rounded bg-[#0B0E14]">
                     {testResults.map((evt) => (
